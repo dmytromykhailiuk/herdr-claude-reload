@@ -1,0 +1,115 @@
+diff --git a/src/components/TabStrip.css b/src/components/TabStrip.css
+index f8272449..a29c2128 100644
+--- a/src/components/TabStrip.css
++++ b/src/components/TabStrip.css
+@@ -234,6 +234,12 @@
+   .tab-strip-menu { transition: none; }
+ }
+ 
++.tab-strip-menu.tab-strip-claude {
++  display: inline-flex;
++  opacity: 1;
++  visibility: visible;
++}
++
+ /* From 769px the header over the pane is the pane's surface (styles.css), and the strip under
+    it is the same one, not a band of the panel's colour between the two: the terminal's colour,
+    or the chat's, where the header has no rule and the strip's hairline is the one line over the
+diff --git a/src/components/TabStrip.tsx b/src/components/TabStrip.tsx
+index 7eb2cfcb..916e5f81 100644
+--- a/src/components/TabStrip.tsx
++++ b/src/components/TabStrip.tsx
+@@ -9,7 +9,7 @@
+  * That menu also carries the open pane's actions, so a lone pane shows no ellipsis of its own.
+  */
+ import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
+-import { ArrowLeft, ArrowRight, Bot, Ellipsis, Pencil, Plus, Terminal, X } from "lucide-react";
++import { ArrowLeft, ArrowRight, Bot, Ellipsis, Pencil, Plus, Power, RotateCw, Terminal, X } from "lucide-react";
+ 
+ import "./TabStrip.css";
+ 
+@@ -17,6 +17,7 @@ import type { HerdrPane, HerdrTab, PaneInfo, SessionSnapshot, WorkspaceInfo } fr
+ import { MAX_LABEL_CHARS } from "../../shared/labels.ts";
+ import { ApiError } from "../lib/api.ts";
+ import { useFacesArrived } from "../lib/fontFaces.ts";
++import { runPluginActionToEnd } from "../lib/pluginRun.ts";
+ import { focusWorkspaceListToggle } from "../lib/focus.ts";
+ import { useT } from "../lib/i18n.ts";
+ import { customTabLabel, tabLabel } from "../lib/tabName.ts";
+@@ -36,6 +37,8 @@ import { RowMenu, type RowMenuItem } from "./RowMenu.tsx";
+ import { paneDrag } from "../lib/paneDrag.ts";
+ import { lastViewedPane, rememberViewedPane } from "../lib/lastViewedPane.ts";
+ 
++const CLAUDE_RELOAD_PLUGIN = "dmytromykhailiuk.herdr-claude-reload";
++
+ const said = (reason: unknown): string => reason instanceof ApiError ? reason.detail : reason instanceof Error ? reason.message : String(reason);
+ 
+ export interface TabStripProps {
+@@ -61,7 +64,8 @@ export function TabStrip({ snapshot, workspace, selectedPane, onSelectPane, onNe
+   const t = useT();
+   const { settings } = useSettings();
+   const machineId = useMachineId();
+-  const { closeTab, renameTab, moveTab } = useMachineApi();
++  const api = useMachineApi();
++  const { closeTab, renameTab, moveTab } = api;
+   const touchMenu = useMediaQuery("(pointer: coarse), (max-width: 768px)");
+   // a mouse on a wide screen gets the same ellipsis, drawn while the strip is hovered or the tab
+   // has keyboard focus (TabStrip.css): the tab's menu is never only behind a right-click
+@@ -78,6 +82,7 @@ export function TabStrip({ snapshot, workspace, selectedPane, onSelectPane, onNe
+   const [sent, setSent] = useState<{ tabId: string; label: string } | null>(null);
+   const [confirm, setConfirm] = useState<{ tab: HerdrTab; title: string; body: string } | null>(null);
+   const [error, setError] = useState<string | null>(null);
++  const [reloading, setReloading] = useState(false);
+   // the tab whose name field just went: its button takes the focus back in the same commit, so the next key lands on it
+   const refocus = useRef<string | null>(null);
+   // tabs whose close is on its way: a second press, or a held Delete, does not send another
+@@ -221,6 +226,23 @@ export function TabStrip({ snapshot, workspace, selectedPane, onSelectPane, onNe
+       ?? own[0];
+   };
+ 
++  const claudePane = (tab: HerdrTab): PaneInfo | undefined => {
++    const own = panesOf(tab).filter((pane) => pane.agent === "claude");
++    return own.find((pane) => pane.pane_id === selectedPane.pane_id) ?? own[0];
++  };
++  const runClaude = async (tab: HerdrTab, action: "reload" | "restart"): Promise<void> => {
++    const pane = claudePane(tab);
++    if (!pane || reloading) return;
++    setError(null);
++    setReloading(true);
++    try {
++      const result = await runPluginActionToEnd(api, { plugin_id: CLAUDE_RELOAD_PLUGIN, action_id: action, pane_id: pane.pane_id }, () => latest.current.machineId === machineId);
++      if (result?.status === "failed") setError(t("Claude {action} failed: {reason}", { action, reason: result.output ?? `exit code ${result.exit_code ?? "?"}` }));
++    } catch (reason) {
++      setError(t("Claude {action} failed: {reason}", { action, reason: said(reason) }));
++    } finally { setReloading(false); }
++  };
++
+   const focusTab = (tabId: string): void => {
+     window.requestAnimationFrame(() => strip.current?.querySelector<HTMLElement>(`[role="tab"][data-tab-id="${CSS.escape(tabId)}"]`)?.focus());
+   };
+@@ -354,6 +376,10 @@ export function TabStrip({ snapshot, workspace, selectedPane, onSelectPane, onNe
+       ? [{ id: "move-left", label: t("Move tab left"), icon: ArrowLeft, run: () => reorder.moveAdjacent(tab.tab_id, -1) }] : []),
+     ...(!reorder.moving && tabs.findIndex((entry) => entry.tab_id === tab.tab_id) < tabs.length - 1
+       ? [{ id: "move-right", label: t("Move tab right"), icon: ArrowRight, run: () => reorder.moveAdjacent(tab.tab_id, 1) }] : []),
++    ...(claudePane(tab) ? [
++      { id: "claude-reload", label: t("Reload Claude session (resume)"), icon: RotateCw, run: () => void runClaude(tab, "reload") },
++      { id: "claude-restart", label: t("Exit and start new Claude session"), icon: Power, run: () => void runClaude(tab, "restart") },
++    ] : []),
+     { id: "new-agent-tab", label: t("New tab with agent…"), icon: Bot, run: onNewTab },
+     { id: "rename-tab", label: t("Rename tab"), icon: Pencil, run: () => beginRename(tab) },
+     { id: "close-tab", label: t("Close tab"), icon: X, danger: true, run: () => requestClose(tab) },
+@@ -432,6 +458,14 @@ export function TabStrip({ snapshot, workspace, selectedPane, onSelectPane, onNe
+                   <span className="tab-strip-label">{name}</span>
+                 </button>
+               )}
++              {active && editing?.tabId !== tab.tab_id && claudePane(tab) && <>
++                <button type="button" className="tab-strip-menu tab-strip-claude" aria-label={t("Reload Claude session (resume)")} title={t("Reload Claude session (resume)")} disabled={reloading} onClick={() => void runClaude(tab, "reload")}>
++                  <RotateCw aria-hidden="true" />
++                </button>
++                <button type="button" className="tab-strip-menu tab-strip-claude" aria-label={t("Exit and start new Claude session")} title={t("Exit and start new Claude session")} disabled={reloading} onClick={() => void runClaude(tab, "restart")}>
++                  <Power aria-hidden="true" />
++                </button>
++              </>}
+               {menuButton && active && editing?.tabId !== tab.tab_id && <button type="button" className="tab-strip-menu" aria-label={t("Actions for {tab}", { tab: name })} title={t("Actions for {tab}", { tab: name })} aria-haspopup="menu" aria-expanded={pickerOpen} onClick={(event) => openPicker(event, tab)}>
+                 <Ellipsis aria-hidden="true" />
+               </button>}

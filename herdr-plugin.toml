@@ -1,0 +1,21 @@
+id = "dmytromykhailiuk.herdr-claude-reload"
+name = "herdr-claude-reload"
+version = "0.1.0"
+min_herdr_version = "0.9.3"
+description = "Reload (resume) or restart the Claude Code session in a pane with its original launcher"
+platforms = ["macos", "linux"]
+
+[[actions]]
+id = "reload"
+title = "Claude: reload session (resume)"
+contexts = ["workspace"]
+command = ["/Library/Frameworks/Python.framework/Versions/3.11/bin/python3", "reload.py", "resume"]
+
+[[actions]]
+id = "restart"
+title = "Claude: exit and start fresh"
+contexts = ["workspace"]
+command = ["/Library/Frameworks/Python.framework/Versions/3.11/bin/python3", "reload.py", "fresh"]
+
+[[startup]]
+command = ["bin/apply-web-ui-patch", "--if-needed", "--notify"]
