@@ -2,10 +2,11 @@ import json
 import os
 import sys
 import unittest
+from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from claude_reload import core
+from claude_reload import core, flow
 
 PROFILES = [
     {"name": "personal", "command": "personal-claude", "config_dir": "/Users/u/.claude"},
@@ -147,6 +148,30 @@ class SpawnRecord(unittest.TestCase):
         self.assertTrue(core.is_spawn_record({"kind": "spawn"}))
         self.assertFalse(core.is_spawn_record({"kind": "session"}))
         self.assertFalse(core.is_spawn_record(None))
+
+
+class DetectLauncherCmdTests(unittest.TestCase):
+    def run_detect(self, stdout, returncode=0):
+        proc = mock.Mock(stdout=stdout, returncode=returncode)
+        with mock.patch.object(flow, "process_env_text", return_value=""), \
+                mock.patch.object(flow, "claude_profiles", return_value=[]), \
+                mock.patch.object(flow, "tool_env", return_value={}), \
+                mock.patch.object(flow, "log"), \
+                mock.patch.object(flow.subprocess, "run", return_value=proc):
+            return flow.detect_launcher(1, "s1")
+
+    def test_bare_path(self):
+        self.assertEqual(self.run_detect("/a/work-claude\n"), "/a/work-claude")
+
+    def test_quoted_with_resume(self):
+        self.assertEqual(self.run_detect("'/a/work-claude' --resume s1\n"), "/a/work-claude")
+
+    def test_path_with_space(self):
+        self.assertEqual(self.run_detect("'/a b/work-claude' --resume s1\n"), "/a b/work-claude")
+
+    def test_empty_output_aborts(self):
+        with self.assertRaises(flow.Abort):
+            self.run_detect("")
 
 
 if __name__ == "__main__":

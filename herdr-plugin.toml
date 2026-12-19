@@ -1,6 +1,6 @@
 id = "dmytromykhailiuk.herdr-claude-reload"
 name = "herdr-claude-reload"
-version = "0.1.0"
+version = "0.1.1"
 min_herdr_version = "0.9.3"
 description = "Reload (resume) or restart the Claude Code session in a pane with its original launcher"
 platforms = ["macos", "linux"]

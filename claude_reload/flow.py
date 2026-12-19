@@ -1,5 +1,6 @@
 import json
 import os
+import shlex
 import signal
 import subprocess
 import sys
@@ -64,9 +65,13 @@ def detect_launcher(pid, session_id):
         return launcher
     if session_id:
         proc = subprocess.run(["claude-profile", "cmd", session_id], capture_output=True, text=True, env=tool_env())
-        path = proc.stdout.strip()
-        if proc.returncode == 0 and path:
-            return path
+        if proc.returncode == 0:
+            try:
+                tokens = shlex.split(proc.stdout)
+            except ValueError:
+                tokens = []
+            if tokens:
+                return tokens[0]
     raise Abort("Could not determine the Claude launcher for CLAUDE_CONFIG_DIR=%s" % (config_dir or "<unset>"))
 
 
